@@ -31,6 +31,70 @@ jobs:
           git clone --depth=1 -b legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
           ln -sf ../KernelSU-Next/kernel drivers/kernelsu
 
+      - name: Backport path_umount (5.4)
+        run: |
+          python3 - <<'EOF'
+          # 1. Backport path_umount() in fs/namespace.c if missing
+          with open("fs/namespace.c", "r") as f:
+              ns = f.read()
+
+          if "int path_umount(" not in ns:
+              target = "/*\n * Now umount can handle mount points as well as block devices."
+              if target not in ns:
+                  target = "int ksys_umount("
+              backport = """static int can_umount(const struct path *path, int flags)
+          {
+          \tstruct mount *mnt = real_mount(path->mnt);
+
+          \tif (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+          \t\treturn -EINVAL;
+          \tif (!may_mount())
+          \t\treturn -EPERM;
+          \tif (path->dentry != path->mnt->mnt_root)
+          \t\treturn -EINVAL;
+          \tif (!check_mnt(mnt))
+          \t\treturn -EINVAL;
+          \tif (mnt->mnt.mnt_flags & MNT_LOCKED)
+          \t\treturn -EINVAL;
+          \tif (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+          \t\treturn -EPERM;
+          \treturn 0;
+          }
+
+          int path_umount(struct path *path, int flags)
+          {
+          \tstruct mount *mnt = real_mount(path->mnt);
+          \tint ret;
+
+          \tret = can_umount(path, flags);
+          \tif (!ret)
+          \t\tret = do_umount(mnt, flags);
+
+          \t/* we mustn't call path_put() as that would clear mnt_expiry_mark */
+          \tdput(path->dentry);
+          \tmntput_no_expire(mnt);
+          \treturn ret;
+          }
+
+          """
+              ns = ns.replace(target, backport + target, 1)
+              with open("fs/namespace.c", "w") as f:
+                  f.write(ns)
+
+          # 2. Declare path_umount() in fs/internal.h if missing
+          with open("fs/internal.h", "r") as f:
+              ih = f.read()
+
+          if "path_umount(" not in ih:
+              decl = "extern int path_umount(struct path *path, int flags);\n"
+              if "extern int ksys_umount(" in ih:
+                  ih = ih.replace("extern int ksys_umount(", decl + "extern int ksys_umount(", 1)
+              else:
+                  ih = ih + "\n" + decl
+              with open("fs/internal.h", "w") as f:
+                  f.write(ih)
+          EOF
+
       - name: Setup AOSP Clang
         run: |
           mkdir -p clang

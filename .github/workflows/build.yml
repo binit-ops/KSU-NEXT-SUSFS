@@ -25,6 +25,12 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Setup KernelSU-Next (legacy)
+        run: |
+          rm -rf KernelSU-Next drivers/kernelsu
+          git clone --depth=1 -b legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
+          ln -sf ../KernelSU-Next/kernel drivers/kernelsu
+
       - name: Setup AOSP Clang
         run: |
           mkdir -p clang

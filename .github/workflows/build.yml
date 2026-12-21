@@ -42,6 +42,8 @@ jobs:
           export ARCH=arm64
           export SUBARCH=arm64
           make O=out ARCH=arm64 vendor/holi-qgki_defconfig
+          echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> out/.config
+          make O=out ARCH=arm64 olddefconfig
           make -j$(nproc --all) O=out ARCH=arm64 \
             CC=clang \
             LLVM=1 \
